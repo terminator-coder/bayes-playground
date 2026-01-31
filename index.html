@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bayes Playground</title>
+  <meta name="description" content="Мини-лаборатория для оценки вероятностей: prior + evidence → posterior. Без бэкенда, только браузер." />
+  <style>
+    :root{
+      --bg0:#070911;
+      --bg1:#0b0f1f;
+      --card: rgba(255,255,255,0.06);
+      --border: rgba(255,255,255,0.12);
+      --text: rgba(255,255,255,0.92);
+      --muted: rgba(255,255,255,0.62);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial;
+      --cyan:#43f3ff;
+      --lime:#b8ff4a;
+      --pink:#ff3a76;
+      --shadow: rgba(0,0,0,0.45);
+    }
+    html,body{height:100%;}
+    body{
+      margin:0;
+      font-family:var(--sans);
+      color:var(--text);
+      background:
+        radial-gradient(900px 600px at 20% 10%, rgba(67,243,255,0.14), transparent 60%),
+        radial-gradient(900px 700px at 80% 25%, rgba(184,255,74,0.10), transparent 62%),
+        radial-gradient(900px 800px at 45% 90%, rgba(255,58,118,0.10), transparent 62%),
+        linear-gradient(180deg, var(--bg0), var(--bg1));
+    }
+    .wrap{max-width:1100px;margin:0 auto;padding:22px 16px 36px;}
+    header{
+      display:flex;
+      justify-content:space-between;
+      align-items:baseline;
+      gap:16px;
+      padding:14px 16px;
+      border:1px solid var(--border);
+      background:var(--card);
+      border-radius:16px;
+      box-shadow:0 20px 60px var(--shadow);
+      backdrop-filter: blur(10px);
+    }
+    .brand{display:flex;flex-direction:column;gap:6px;}
+    .title{font-family:var(--mono);letter-spacing:0.6px;font-size:18px;}
+    .subtitle{font-size:13px;color:var(--muted);line-height:1.35;}
+    .chip{font-family:var(--mono);font-size:12px;color:rgba(255,255,255,0.75);padding:8px 10px;border-radius:999px;border:1px solid var(--border);background:rgba(0,0,0,0.20);white-space:nowrap;}
+
+    .grid{display:grid;grid-template-columns: 1.05fr 0.95fr;gap:16px;margin-top:16px;}
+    @media (max-width: 920px){.grid{grid-template-columns:1fr;}}
+
+    .card{
+      border:1px solid var(--border);
+      background:var(--card);
+      border-radius:16px;
+      box-shadow:0 20px 60px var(--shadow);
+      backdrop-filter: blur(10px);
+      overflow:hidden;
+    }
+    .pad{padding:16px;}
+    h1,h2{margin:0 0 10px;font-weight:700;}
+    h1{font-family:var(--mono);font-size:22px;line-height:1.25;}
+    h2{font-family:var(--mono);font-size:14px;letter-spacing:0.4px;color:rgba(255,255,255,0.82);}
+    p{margin:0 0 12px;color:var(--muted);font-size:14px;line-height:1.65;}
+
+    .row{display:grid;grid-template-columns: 1fr auto;gap:10px;align-items:center;margin:10px 0;}
+    .row label{font-family:var(--mono);font-size:12px;color:rgba(255,255,255,0.78);}
+    .row .val{font-family:var(--mono);font-size:12px;color:rgba(255,255,255,0.78);}
+
+    input[type=range]{width:100%;}
+
+    .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;}
+    button{
+      appearance:none;
+      border:1px solid var(--border);
+      background:rgba(0,0,0,0.22);
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:12px;
+      font-family:var(--mono);
+      font-size:12px;
+      letter-spacing:0.4px;
+      cursor:pointer;
+      transition: transform 0.06s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+    button:hover{border-color:rgba(255,255,255,0.26);background:rgba(0,0,0,0.30);}
+    button:active{transform:translateY(1px)}
+    button.primary{border-color: rgba(67,243,255,0.35);background: linear-gradient(180deg, rgba(67,243,255,0.16), rgba(0,0,0,0.18));}
+
+    .stats{display:grid;grid-template-columns: 1fr 1fr;gap:10px;margin-top:10px;}
+    .stat{border:1px solid rgba(255,255,255,0.10);background:rgba(0,0,0,0.18);border-radius:14px;padding:12px;}
+    .k{font-family:var(--mono);font-size:11px;color:rgba(255,255,255,0.62);}
+    .v{font-family:var(--mono);font-size:18px;margin-top:6px;}
+
+    .viz{border-top:1px solid rgba(255,255,255,0.08);background:rgba(0,0,0,0.14);}
+    canvas{width:100%;height:340px;display:block;}
+
+    .foot{margin-top:14px;font-family:var(--mono);font-size:11px;color:rgba(255,255,255,0.48);}
+    a{color:rgba(67,243,255,0.9);text-decoration:none;}
+    a:hover{text-decoration:underline;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <div class="title">bayes-playground</div>
+        <div class="subtitle">Prior + evidence → posterior. Удобно, когда рынок «просто дал цену», а хочется объяснить себе, почему.</div>
+      </div>
+      <div class="chip" id="clock">--:--</div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="pad">
+          <h1>Мини‑лаборатория вероятностей</h1>
+          <p>
+            Это игрушка, но полезная: ты задаёшь <b>prior</b> и «качество доказательства» (likelihood ratio),
+            и получаешь <b>posterior</b>. Хороший способ не путать «кажется» и «обновил убеждение».
+          </p>
+
+          <h2>Ввод</h2>
+
+          <div class="row">
+            <label for="prior">Prior P(H) (в %)</label>
+            <div class="val" id="priorVal">50%</div>
+          </div>
+          <input id="prior" type="range" min="1" max="99" step="1" value="50" />
+
+          <div class="row">
+            <label for="lr">Likelihood ratio LR = P(E|H) / P(E|~H)</label>
+            <div class="val" id="lrVal">1.00×</div>
+          </div>
+          <input id="lr" type="range" min="-200" max="200" step="1" value="0" />
+          <p class="foot">
+            LR управляется лог‑шкалой (слайдер = log10(LR) * 100). Это удобнее, чем пытаться руками крутить от 0.01 до 100.
+          </p>
+
+          <div class="btns">
+            <button class="primary" id="btnNeutral">Нейтрально (LR=1)</button>
+            <button id="btnStrongFor">Сильное “за” (LR=10)</button>
+            <button id="btnStrongAgainst">Сильное “против” (LR=0.1)</button>
+            <button id="btnRandom">Случайный кейс</button>
+          </div>
+
+          <div class="stats">
+            <div class="stat">
+              <div class="k">Posterior P(H|E)</div>
+              <div class="v" id="postVal">50%</div>
+            </div>
+            <div class="stat">
+              <div class="k">Δ (в процентных пунктах)</div>
+              <div class="v" id="deltaVal">0 pp</div>
+            </div>
+          </div>
+
+          <p class="foot">
+            Подсказка: если хочешь оценить «недооценена вероятность», попробуй прикинуть LR для нового факта и посмотреть, насколько он должен двигать цену.
+          </p>
+        </div>
+        <div class="viz">
+          <canvas id="c" width="1100" height="520"></canvas>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="pad">
+          <h2>Как этим пользоваться на практике</h2>
+          <p>
+            1) Возьми рыночную цену как prior (например, 46%).<br/>
+            2) Сформулируй новое свидетельство E (новость, документ, инсайд).<br/>
+            3) Примерно оцени LR: насколько E вероятнее, если событие правда, чем если нет.<br/>
+            4) Смотри posterior. Если он сильно выше цены — потенциальная «недооценка» (или ты переоценил LR).
+          </p>
+
+          <h2>Шпаргалка LR</h2>
+          <p>
+            LR≈1: шум/мнение/пересказ.<br/>
+            LR≈2: слабый сигнал (один источник, без подтверждений).<br/>
+            LR≈5–10: хороший сигнал (документ/официально/несколько независимых источников).<br/>
+            LR&lt;1: свидетельство против (например, опровержение, отрицательный тест).
+          </p>
+
+          <h2>Техника безопасности</h2>
+          <p>
+            • Если событие расплывчатое (правила резолва), LR будет ложным.<br/>
+            • Если источники коррелируют (все перепечатали одно), LR завышен.<br/>
+            • Если рынок «знает больше» (инсайдеры/альфа), твой LR может быть просто опоздавшим.
+          </p>
+
+          <div class="foot">
+            Исходник — статический HTML. Можно форкать/менять. Никаких трекеров.
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="foot" style="text-align:center;margin-top:14px;">
+      Сделано Стасом. Если хочешь — добавлю режим «цепочка доказательств» (несколько E подряд).
+    </footer>
+  </div>
+
+<script>
+(() => {
+  // clock
+  const elClock = document.getElementById('clock');
+  const updateClock = () => {
+    const d = new Date();
+    const hh = String(d.getHours()).padStart(2,'0');
+    const mm = String(d.getMinutes()).padStart(2,'0');
+    elClock.textContent = `${hh}:${mm}`;
+  };
+  updateClock();
+  setInterval(updateClock, 1000);
+
+  const prior = document.getElementById('prior');
+  const lr = document.getElementById('lr');
+
+  const priorVal = document.getElementById('priorVal');
+  const lrVal = document.getElementById('lrVal');
+  const postVal = document.getElementById('postVal');
+  const deltaVal = document.getElementById('deltaVal');
+
+  const btnNeutral = document.getElementById('btnNeutral');
+  const btnStrongFor = document.getElementById('btnStrongFor');
+  const btnStrongAgainst = document.getElementById('btnStrongAgainst');
+  const btnRandom = document.getElementById('btnRandom');
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+  function resize(){
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(700, Math.floor(rect.width * DPR));
+    const h = Math.max(260, Math.floor(rect.height * DPR));
+    if (canvas.width !== w || canvas.height !== h){
+      canvas.width = w;
+      canvas.height = h;
+    }
+  }
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+
+  function clamp(v,a,b){return Math.max(a, Math.min(b,v));}
+
+  // Slider mapping: lr slider in [-200..200] represents log10(LR)*100
+  function sliderToLR(sl){
+    const log10 = sl / 100;
+    return Math.pow(10, log10);
+  }
+  function lrToSlider(LR){
+    const log10 = Math.log10(LR);
+    return clamp(Math.round(log10 * 100), -200, 200);
+  }
+
+  function odds(p){ return p / (1 - p); }
+  function probFromOdds(o){ return o / (1 + o); }
+
+  function computePosterior(pPrior, LR){
+    const o = odds(pPrior);
+    const o2 = o * LR;
+    return probFromOdds(o2);
+  }
+
+  function formatPct(p){
+    return `${Math.round(p*100)}%`;
+  }
+  function formatLR(x){
+    // Keep it readable: 0.01..100
+    if (x >= 10) return `${x.toFixed(1)}×`;
+    if (x >= 1) return `${x.toFixed(2)}×`;
+    return `${x.toFixed(3)}×`;
+  }
+
+  function syncUI(){
+    const p = Number(prior.value) / 100;
+    const LR = sliderToLR(Number(lr.value));
+
+    const post = computePosterior(p, LR);
+    const delta = (post - p) * 100;
+
+    priorVal.textContent = formatPct(p);
+    lrVal.textContent = formatLR(LR);
+    postVal.textContent = formatPct(post);
+    deltaVal.textContent = `${delta >= 0 ? '+' : ''}${delta.toFixed(1)} pp`;
+
+    draw(p, LR, post);
+  }
+
+  function draw(p, LR, post){
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0,0,w,h);
+
+    // background
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0,0,w,h);
+
+    // grid
+    ctx.save();
+    ctx.globalAlpha = 0.16;
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    const step = 60*DPR;
+    for (let x=0;x<=w;x+=step){
+      ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke();
+    }
+    for (let y=0;y<=h;y+=step){
+      ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke();
+    }
+    ctx.restore();
+
+    // plot: x axis = prior from 0..1, y axis = posterior for current LR
+    const pad = 32*DPR;
+    const x0 = pad, x1 = w - pad;
+    const y0 = h - pad, y1 = pad;
+
+    function X(v){ return x0 + (x1-x0) * v; }
+    function Y(v){ return y0 - (y0-y1) * v; }
+
+    // axes labels
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.70)';
+    ctx.font = `${12*DPR}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`;
+    ctx.fillText('prior', x0, y0 + 18*DPR);
+    ctx.fillText('posterior', x0, y1 - 10*DPR);
+    ctx.restore();
+
+    // diagonal y=x
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.setLineDash([6*DPR, 6*DPR]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.lineWidth = 1.2*DPR;
+    ctx.beginPath();
+    ctx.moveTo(X(0), Y(0));
+    ctx.lineTo(X(1), Y(1));
+    ctx.stroke();
+    ctx.restore();
+
+    // curve
+    const hue = LR >= 1 ? 188 : 330;
+    const alpha = 0.85;
+
+    ctx.save();
+    ctx.strokeStyle = `hsla(${hue}, 95%, 70%, ${alpha})`;
+    ctx.lineWidth = 3*DPR;
+    ctx.beginPath();
+    const n = 220;
+    for (let i=0;i<=n;i++){
+      const pr = i/n;
+      const po = computePosterior(pr, LR);
+      if (i===0) ctx.moveTo(X(pr), Y(po));
+      else ctx.lineTo(X(pr), Y(po));
+    }
+    ctx.stroke();
+
+    // glow
+    ctx.strokeStyle = `hsla(${hue}, 95%, 60%, 0.18)`;
+    ctx.lineWidth = 12*DPR;
+    ctx.stroke();
+
+    ctx.restore();
+
+    // current point
+    const px = X(p);
+    const py = Y(post);
+
+    ctx.save();
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, 26*DPR);
+    grad.addColorStop(0, 'rgba(255,255,255,0.75)');
+    grad.addColorStop(0.25, `hsla(${hue}, 95%, 65%, 0.55)`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(px, py, 26*DPR, 0, Math.PI*2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.2*DPR;
+    ctx.beginPath();
+    ctx.arc(px, py, 6*DPR, 0, Math.PI*2);
+    ctx.fill();
+    ctx.stroke();
+
+    // annotation
+    ctx.font = `${12*DPR}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`;
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    const label = `prior ${Math.round(p*100)}%  →  post ${Math.round(post*100)}%   (LR ${formatLR(LR)})`;
+    const tw = ctx.measureText(label).width;
+    const lx = clamp(px - tw/2, x0, x1 - tw);
+    const ly = clamp(py - 22*DPR, y1 + 10*DPR, y0 - 34*DPR);
+
+    ctx.fillStyle = 'rgba(0,0,0,0.40)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    roundRect(ctx, lx-8*DPR, ly-16*DPR, tw+16*DPR, 24*DPR, 10*DPR);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255,255,255,0.90)';
+    ctx.fillText(label, lx, ly);
+
+    ctx.restore();
+  }
+
+  function roundRect(ctx, x, y, w, h, r){
+    const rr = Math.min(r, w/2, h/2);
+    ctx.moveTo(x+rr, y);
+    ctx.arcTo(x+w, y, x+w, y+h, rr);
+    ctx.arcTo(x+w, y+h, x, y+h, rr);
+    ctx.arcTo(x, y+h, x, y, rr);
+    ctx.arcTo(x, y, x+w, y, rr);
+    ctx.closePath();
+  }
+
+  btnNeutral.addEventListener('click', () => { lr.value = 0; syncUI(); });
+  btnStrongFor.addEventListener('click', () => { lr.value = lrToSlider(10); syncUI(); });
+  btnStrongAgainst.addEventListener('click', () => { lr.value = lrToSlider(0.1); syncUI(); });
+  btnRandom.addEventListener('click', () => {
+    prior.value = String(10 + Math.floor(Math.random()*80));
+    const bucket = [0.05, 0.1, 0.2, 0.5, 2, 5, 10, 20];
+    const pick = bucket[Math.floor(Math.random()*bucket.length)];
+    lr.value = lrToSlider(pick);
+    syncUI();
+  });
+
+  prior.addEventListener('input', syncUI);
+  lr.addEventListener('input', syncUI);
+
+  syncUI();
+})();
+</script>
+</body>
+</html>
